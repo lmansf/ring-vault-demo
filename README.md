@@ -32,3 +32,21 @@ Fast mode reveals the dummy shortcut on the first signal-strength report for the
     bash sync.sh
 
 The sync script only updates a clean main branch from this repository. It stops on local edits, local-only commits, or a different origin. It never pushes, resets, or installs packages. On a clone made before the script was added, run git pull --ff-only once to get it.
+
+## Demo Two: fast cue and dummy passphrase
+
+Requires OpenSSL 3 on the command path. No changes to Demo One or desktop sign-in.
+
+    python3 demo_two.py --self-test
+    python3 demo_two.py --simulate
+    python3 demo_two.py --address YOUR_RING_ADDRESS --seconds 120
+
+Open the printed temporary parent directory. Use the current Gen 3 address from
+discovery for a live run (no bond has been verified). A first fresh signal
+measurement shows the empty folder; loss hides it after the existing grace
+period. In simulated mode enter `near` or `away` to exercise this without hardware.
+At any point, type the public demo passphrase `owl-demo` in the demo terminal
+(never your actual password). A separate local process signs a fresh challenge;
+only a verified response reveals the dummy file. Type `lock` or `quit` when done.
+This is a workflow demo, not encryption, device authentication, or proof of
+docking. Its ephemeral test keys and files are removed when the demo exits.
