@@ -63,6 +63,34 @@ class Pull:
         else:
             self.low_since=None
 
+class Fluid:
+    """A bounded low–high–low pattern; one state transition, no hold prompts."""
+    def __init__(self, delta=8):
+        self.delta=delta
+        self.reset()
+
+    def reset(self):
+        self.recent=collections.deque(maxlen=64)
+        self.started=None
+        self.finished=False
+
+    def read(self,t,rssi):
+        if self.finished:return
+        while self.recent and t-self.recent[0][0]>3.2:
+            self.recent.popleft()
+        for i,(peak_time,peak) in enumerate(self.recent):
+            if t-peak_time<.12 or peak-rssi<self.delta:
+                continue
+            for start_time,start in list(self.recent)[:i]:
+                if peak_time-start_time>=.12 and peak-start>=self.delta and abs(start-rssi)<=8:
+                    self.finished=True
+                    return "PULL"
+        self.recent.append((t,rssi))
+        if self.started is None:
+            self.started=t
+            return "READY"
+
+
 def self_test():
     p=Pull()
     assert p.read(0,-81) is None and p.read(1,-79)=="READY"
@@ -82,10 +110,18 @@ def self_test():
     p=Pull(5, responsive=True)
     assert p.read(0,-80)=="READY" and p.read(6,-71)=="ARMED"
     assert p.read(26,-79)=="READY" and not p.finished
-    print("PASS: strict false-trigger controls and responsive sparse-signal sequences.")
+    for trace in ([(2.3,-77),(2.9,-68),(3.2,-84)],
+                  [(.2,-62),(1.9,-72),(2.7,-81),(4.3,-66),(5.1,-74)]):
+        f=Fluid()
+        assert [f.read(*sample) for sample in trace][-1]=="PULL"
+    for trace in ([(0,-80),(.4,-66),(.8,-65)],[(0,-80),(1,-68),(4,-80)],
+                  [(0,-80),(.6,-65),(.8,-100)],[(0,-80),(.6,-78),(.8,-80)]):
+        f=Fluid()
+        assert all(f.read(*sample)!="PULL" for sample in trace)
+    print("PASS: both observed patterns replay; steady, stale, and one-way movements do not trigger.")
 
-def observe(address, seconds, delta, responsive=False, trace=False):
-    detector=Pull(delta,responsive)
+def observe(address, seconds, delta, responsive=False, trace=False, fluid=False):
+    detector=Fluid(delta) if fluid else Pull(delta,responsive)
     begun=time.monotonic()
     count=0
     stage="waiting for READY"
@@ -114,15 +150,19 @@ def observe(address, seconds, delta, responsive=False, trace=False):
             if previous is not None:
                 widest_gap=max(widest_gap,t-previous)
             previous=t
-            if detector.base:
-                best_rise=max(best_rise,v-median(detector.base))
+            baseline=([val for when,val in detector.recent if t-when<=3.2]
+                      if fluid else list(detector.base))
+            if baseline:
+                best_rise=max(best_rise,v-min(baseline) if fluid else v-median(baseline))
             result=detector.read(t,v)
             if trace:
-                current=f"{median(detector.base):g}" if detector.base else "—"
-                print(f"{t-begun:5.1f}s · {v:+d} dBm · baseline {current} dBm",flush=True)
+                current=f"{median(baseline):g}" if baseline else "—"
+                print(f"{t-begun:5.1f}s · {v:+d} dBm · recent median {current} dBm",flush=True)
             if result:
                 stage=result
-            if result=="READY":print("READY: reach toward the Surface and hold there.",flush=True)
+            if result=="READY":
+                print("READY: reach and pull back in one smooth motion." if fluid else
+                      "READY: reach toward the Surface and hold there.",flush=True)
             if result=="ARMED":print("ARMED: pull your hand back to the starting spot and hold.",flush=True)
             if result=="PULL":return True
     print(f"Signal summary: {count} RSSI updates; widest gap {widest_gap:.1f}s;"
@@ -136,7 +176,10 @@ def main():
     mode.add_argument("--self-test",action="store_true")
     p.add_argument("--seconds",type=int,default=90)
     p.add_argument("--delta",type=int,help="required rise and drop in dB (5–20)")
-    p.add_argument("--responsive",action="store_true",help="use one reading per stage and a 5 dB threshold by default; dummy-only")
+    style=p.add_mutually_exclusive_group()
+    style.add_argument("--responsive",action="store_true",help="use one reading per stage and a 5 dB threshold by default; dummy-only")
+    style.add_argument("--fluid",action="store_true",help="look for a continuous rise and fall with no hold prompts")
+    p.add_argument("--file-manager",help="optional file manager executable instead of xdg-open")
     p.add_argument("--trace",action="store_true",help="show selected ring RSSI in this terminal only")
     p.add_argument("--no-open",action="store_true",help="reveal the path without launching the file manager")
     a=p.parse_args()
@@ -145,16 +188,28 @@ def main():
     if not re.fullmatch(ADDR,a.address,re.I) or not 10<=a.seconds<=300 or not 5<=delta<=20:
         p.error("Specify a full address, 10–300 seconds, and delta 5–20.")
     try:
-        if not observe(a.address.upper(),a.seconds,delta,a.responsive,a.trace):
+        if not observe(a.address.upper(),a.seconds,delta,a.responsive,a.trace,a.fluid):
             print("No confirmed pull; the vault stayed hidden. If READY or ARMED never appeared, Bluetooth updates may be too sparse.")
             return 0
         with tempfile.TemporaryDirectory(prefix="ring-pull-demo-") as root:
             vault=DummyVault(Path(root))
             vault.set_visible(True)
             print(f"PULL DETECTED — dummy Ring Vault: {vault.link}",flush=True)
-            if not a.no_open and (opener:=shutil.which("xdg-open")):
-                try:subprocess.Popen([opener,str(vault.link)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
-                except OSError:print("Open the printed folder path manually.",flush=True)
+            if not a.no_open:
+                opener=shutil.which(a.file_manager or "xdg-open")
+                if opener is None:
+                    print("No folder opener found. Open the printed path manually.",flush=True)
+                else:
+                    try:
+                        proc=subprocess.Popen([opener,str(vault.link)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+                        try:
+                            status=proc.wait(timeout=.6)
+                        except subprocess.TimeoutExpired:
+                            status=None
+                        print("File manager launch requested." if status in (None,0) else
+                              f"Folder opener exited with status {status}. Try --file-manager with your file manager's command.",flush=True)
+                    except OSError:
+                        print("Couldn't start the folder opener. Open the printed path manually.",flush=True)
             try:input("Press Enter here when done to remove the dummy vault. ")
             except EOFError:pass
     except KeyboardInterrupt:

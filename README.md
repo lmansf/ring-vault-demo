@@ -114,3 +114,11 @@ longer gaps. It can respond to ordinary signal noise, so use it only for the
 dummy demo. The trace stays in the terminal. If the summary shows a large gap
 or only a few updates, the radio is limiting the demo; a lower threshold
 cannot make the ring broadcast more often.
+
+For a continuous pull, try
+`python3 pull_vault.py --address YOUR_GEN3_ADDRESS --fluid --trace`.
+After the first READY, reach and pull back in one smooth motion without waiting
+for ARMED. The detector checks for a rise and fall inside about three seconds.
+This is a small demo, not a guarantee against ordinary Bluetooth fluctuations.
+If the system's default folder opener goes to the wrong app, add
+`--file-manager thunar` (or the executable for your actual file manager).
