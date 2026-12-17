@@ -122,3 +122,26 @@ for ARMED. The detector checks for a rise and fall inside about three seconds.
 This is a small demo, not a guarantee against ordinary Bluetooth fluctuations.
 If the system's default folder opener goes to the wrong app, add
 `--file-manager thunar` (or the executable for your actual file manager).
+
+### Keyboard-position wallpaper demo
+
+    python3 ring_vault.py discover --seconds 45
+    python3 keyboard_wallpaper.py --address YOUR_GEN3_ADDRESS --apply
+
+Sit directly in front of the Surface. Follow the prompts: six calibration holds
+and, only if those separate, six fresh check holds. No typing during the
+samples. The demo won't change your wallpaper unless every independent check
+classifies correctly. A pilot pass applies to this seating arrangement only.
+
+After PASS, start with your ring hand in your lap, then set it on the keyboard.
+Two consistent windows are needed to crossfade into Signal / Black; ambiguous
+readings do not trigger. Away or missing/ambiguous readings restore the original
+after two windows. The original is also restored on normal exit or Ctrl+C, unless
+the wallpaper was changed separately in the meantime. No startup setup.
+
+Without `--apply` it is a dry run and never calls the wallpaper backend.
+Application requires already-running awww or swww with a readable original
+wallpaper image. Use `--output eDP-1` only if that's the intended output and
+the backend reports multiple image outputs. It does not install or start
+a daemon, change defaults, or run persistently. The bundled art needs no runtime
+image packages; regenerate with `make_signal_art.py` only if desired.
