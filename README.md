@@ -106,3 +106,11 @@ xdg-open when available. The terminal prints its path either way. Use
 up. If it never arms or too few updates arrive, run the gesture pilot first.
 This is Bluetooth signal strength only, not motion data, authentication,
 or protection for personal files.
+
+For a slow READY or a move that never arms, try
+`python3 pull_vault.py --address YOUR_GEN3_ADDRESS --responsive --trace`.
+This mode accepts one reading per stage, defaults to a 5 dB swing, and allows
+longer gaps. It can respond to ordinary signal noise, so use it only for the
+dummy demo. The trace stays in the terminal. If the summary shows a large gap
+or only a few updates, the radio is limiting the demo; a lower threshold
+cannot make the ring broadcast more often.

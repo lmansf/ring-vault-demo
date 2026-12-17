@@ -15,8 +15,12 @@ from gesture_test import sample
 from ring_vault import ADDR, DummyVault, event, scanner
 
 class Pull:
-    def __init__(self, delta=8):
+    def __init__(self, delta=8, responsive=False):
         self.delta=delta
+        self.responsive=responsive
+        self.required=1 if responsive else 2
+        self.gap=18 if responsive else 8
+        self.arm_window=20 if responsive else 12
         self.reset()
 
     def reset(self):
@@ -30,13 +34,13 @@ class Pull:
     def read(self, t, rssi):
         if self.finished:
             return
-        if self.last is not None and (t-self.last>8 or
-                                      (self.armed is not None and t-self.armed>12)):
+        if self.last is not None and (t-self.last>self.gap or
+                                      (self.armed is not None and t-self.armed>self.arm_window)):
             self.reset()
         self.last=t
-        if len(self.base)<2:
+        if len(self.base)<self.required:
             self.base.append(rssi)
-            if len(self.base)==2: return "READY"
+            if len(self.base)==self.required: return "READY"
             return
         baseline=median(self.base)
         if self.armed is None:
@@ -45,17 +49,17 @@ class Pull:
                 self.base.append(rssi)
                 return
             self.high.append((t,rssi))
-            if len(self.high)>=2 and t-self.high[0][0]>=.35:
+            if len(self.high)>=self.required and (self.responsive or t-self.high[0][0]>=.35):
                 self.armed=t
                 return "ARMED"
             return
         peak=median(v for _,v in self.high)
         if peak-rssi>=self.delta and rssi<=baseline+3:
-            if self.low_since is None:
-                self.low_since=t
-            elif t-self.low_since>=.35:
+            if self.responsive or (self.low_since is not None and t-self.low_since>=.35):
                 self.finished=True
                 return "PULL"
+            if self.low_since is None:
+                self.low_since=t
         else:
             self.low_since=None
 
@@ -72,10 +76,22 @@ def self_test():
     p=Pull()
     for i,v in enumerate((-81,-80,-68,-68)): p.read(i,v)
     assert p.read(20,-81) is None and p.read(21,-80)=="READY"
-    print("PASS: deliberate pull opens once; steady signal, a spike, and stale readings don't open it.")
+    p=Pull(5, responsive=True)
+    assert p.read(0,-80)=="READY" and p.read(6,-77) is None
+    assert p.read(12,-70)=="ARMED" and p.read(19,-79)=="PULL"
+    p=Pull(5, responsive=True)
+    assert p.read(0,-80)=="READY" and p.read(6,-71)=="ARMED"
+    assert p.read(26,-79)=="READY" and not p.finished
+    print("PASS: strict false-trigger controls and responsive sparse-signal sequences.")
 
-def observe(address, seconds, delta):
-    detector=Pull(delta)
+def observe(address, seconds, delta, responsive=False, trace=False):
+    detector=Pull(delta,responsive)
+    begun=time.monotonic()
+    count=0
+    stage="waiting for READY"
+    best_rise=0.0
+    widest_gap=0.0
+    previous=None
     print("Keep the Gen 3 at a comfortable starting distance, in range. Wait for READY.",flush=True)
     deadline=time.monotonic()+seconds
     with scanner(seconds) as updates:
@@ -94,10 +110,23 @@ def observe(address, seconds, delta):
                 print("Signal lost. Return to the starting spot and wait for READY.",flush=True)
             if (v:=sample(line,address)) is None:
                 continue
+            count+=1
+            if previous is not None:
+                widest_gap=max(widest_gap,t-previous)
+            previous=t
+            if detector.base:
+                best_rise=max(best_rise,v-median(detector.base))
             result=detector.read(t,v)
+            if trace:
+                current=f"{median(detector.base):g}" if detector.base else "—"
+                print(f"{t-begun:5.1f}s · {v:+d} dBm · baseline {current} dBm",flush=True)
+            if result:
+                stage=result
             if result=="READY":print("READY: reach toward the Surface and hold there.",flush=True)
             if result=="ARMED":print("ARMED: pull your hand back to the starting spot and hold.",flush=True)
             if result=="PULL":return True
+    print(f"Signal summary: {count} RSSI updates; widest gap {widest_gap:.1f}s;"
+          f" best rise {best_rise:g} dB (needs {delta}); last cue: {stage}.",flush=True)
     return False
 
 def main():
@@ -106,14 +135,17 @@ def main():
     mode.add_argument("--address")
     mode.add_argument("--self-test",action="store_true")
     p.add_argument("--seconds",type=int,default=90)
-    p.add_argument("--delta",type=int,default=8,help="required rise and drop in dB (5–20)")
+    p.add_argument("--delta",type=int,help="required rise and drop in dB (5–20)")
+    p.add_argument("--responsive",action="store_true",help="use one reading per stage and a 5 dB threshold by default; dummy-only")
+    p.add_argument("--trace",action="store_true",help="show selected ring RSSI in this terminal only")
     p.add_argument("--no-open",action="store_true",help="reveal the path without launching the file manager")
     a=p.parse_args()
     if a.self_test:self_test();return 0
-    if not re.fullmatch(ADDR,a.address,re.I) or not 10<=a.seconds<=300 or not 5<=a.delta<=20:
+    delta=a.delta if a.delta is not None else (5 if a.responsive else 8)
+    if not re.fullmatch(ADDR,a.address,re.I) or not 10<=a.seconds<=300 or not 5<=delta<=20:
         p.error("Specify a full address, 10–300 seconds, and delta 5–20.")
     try:
-        if not observe(a.address.upper(),a.seconds,a.delta):
+        if not observe(a.address.upper(),a.seconds,delta,a.responsive,a.trace):
             print("No confirmed pull; the vault stayed hidden. If READY or ARMED never appeared, Bluetooth updates may be too sparse.")
             return 0
         with tempfile.TemporaryDirectory(prefix="ring-pull-demo-") as root:
