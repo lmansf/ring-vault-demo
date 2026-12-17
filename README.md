@@ -75,3 +75,18 @@ to leave; reopening requires a signal seen in the last 12 seconds. Try
 `--gap 5` for a faster cutoff, which can be more sensitive to brief dropouts.
 Type Q and press Enter to quit. `python3 vault_view.py --simulate` lets you
 type `near` or `away` to try the navigation without Bluetooth.
+
+### Gen 3 gesture pilot (no pairing or sensor access)
+
+    python3 gesture_test.py --self-test
+    python3 ring_vault.py discover --seconds 45
+    python3 gesture_test.py --address YOUR_GEN3_ADDRESS
+
+Leave only the Gen 3 nearby and follow the phase prompts: a reach-and-pull or a
+same-position control movement, in shuffled order. The pilot reports signal
+strength medians and counts. It doesn't save raw observations or identify a
+wearer. The fixed scoring rule requires a middle-phase median at least 8 dB
+above both outer phases, with at least two updates per phase. Unscorable trials
+mean Linux didn't report enough updates; they don't prove a gesture is impossible.
+If the pilot looks promising, run `--trials 10` for a fresh, larger comparison;
+if sparse, try `--phase-seconds 7` after checking the ring's current address.
