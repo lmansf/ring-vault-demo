@@ -66,6 +66,9 @@ class Vault:
     def submit(self, phrase):
         if not hmac.compare_digest(phrase.encode(), PASSPHRASE.encode()):
             return False
+        return self.reveal()
+
+    def reveal(self):
         self.signer.fresh()
         self.signer.sign()
         if not self.signer.verify():
@@ -99,37 +102,52 @@ def self_test(root, vault):
 def run(args, root, vault):
     presence = Presence(args.address, gap=12, fast=True) if args.address else None
     print(f"Open this demo parent folder in your file manager: {root}", flush=True)
-    print("Demo passphrase: owl-demo. Type it here to reveal dummy contents; never use a real password.", flush=True)
+    if args.hands_free:
+        print("HANDS-FREE DEMO: no password; Bluetooth presence is not identity. Dummy files only.", flush=True)
+    else:
+        print("Demo passphrase: owl-demo. Type it here to reveal dummy contents; never use a real password.", flush=True)
     print("Type lock to hide contents or quit to end." +
           (" Simulated mode: type near or away to test presence." if not presence else ""), flush=True)
+    def reveal():
+        try:
+            accepted = vault.reveal()
+        except (OSError, subprocess.SubprocessError):
+            accepted = False
+        print("OPEN: dummy contents stay visible until lock or quit." if accepted else
+              "Test signer did not verify; contents are still hidden.", flush=True)
+
     deadline = time.monotonic() + args.seconds
     if presence and not all(shutil.which(cmd) for cmd in ("bluetoothctl", "stdbuf")):
-        print("Bluetooth tools unavailable. The demo passphrase still works.", flush=True)
+        print("Bluetooth tools unavailable." if args.hands_free else
+              "Bluetooth tools unavailable. The demo passphrase still works.", flush=True)
         source = contextlib.nullcontext()
     else:
         source = scanner(args.seconds) if presence else contextlib.nullcontext()
     with source as updates:
         present = False
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline or (args.hands_free and vault.unlocked):
             if updates is not None:
                 try:
                     when, line = updates.get(timeout=.1)
                 except queue.Empty:
                     when, line = time.monotonic(), ""
                 if line is None or any(error in line.lower() for error in ("failed to start discovery", "no default controller", "org.bluez.error")):
-                    print("Bluetooth unavailable. The demo passphrase still works.", flush=True)
+                    if not args.hands_free:
+                        print("Bluetooth unavailable or stopped. The demo passphrase still works.", flush=True)
                     updates = None
-                    if present:
+                    if present and not (args.hands_free and vault.unlocked):
                         vault.lock()
-                        present = False
+                    present = False
                 else:
                     presence.observe(line, when)
                     fresh = presence.visible(time.monotonic())
-                    if fresh and not present:
+                    if fresh and not present and args.hands_free and not vault.unlocked:
+                        reveal()
+                    elif fresh and not present and not args.hands_free:
                         vault.notice()
                         print("RING NEARBY: folder visible." if vault.unlocked else
                               "RING NEARBY: folder visible; enter the demo passphrase.", flush=True)
-                    if present and not fresh:
+                    if present and not fresh and not (args.hands_free and vault.unlocked):
                         vault.lock()
                         print("RING LOST: demo folder hidden.", flush=True)
                     present = fresh
@@ -139,17 +157,22 @@ def run(args, root, vault):
                     break
                 entry = line.strip()
                 if not presence and entry == "near":
+                    if args.hands_free:
+                        if not present and not vault.unlocked:
+                            reveal()
+                    else:
+                        vault.notice()
+                        print("SIMULATED NEAR: empty folder shown.", flush=True)
                     present = True
-                    vault.notice()
-                    print("SIMULATED NEAR: empty folder shown.", flush=True)
                 elif not presence and entry == "away":
                     present = False
-                    vault.lock()
-                    print("SIMULATED AWAY: folder hidden.", flush=True)
+                    if not (args.hands_free and vault.unlocked):
+                        vault.lock()
+                        print("SIMULATED AWAY: folder hidden.", flush=True)
                 elif entry == "lock":
-                    vault.lock(present=present)
+                    vault.lock(present=present and not args.hands_free)
                     print("LOCKED", flush=True)
-                elif entry:
+                elif entry and not args.hands_free:
                     try:
                         accepted = vault.submit(entry)
                     except (OSError, subprocess.SubprocessError):
@@ -165,6 +188,8 @@ def main():
     mode.add_argument("--simulate", action="store_true")
     mode.add_argument("--self-test", action="store_true")
     parser.add_argument("--seconds", type=int, default=120)
+    parser.add_argument("--hands-free", action="store_true",
+                        help="reveal dummy files on a fresh signal and keep them open until lock or quit")
     args = parser.parse_args()
     if not 5 <= args.seconds <= 300 or (args.address and not re.fullmatch(ADDR, args.address, re.I)):
         parser.error("Use a valid Bluetooth address and a duration of 5–300 seconds.")

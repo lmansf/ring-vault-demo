@@ -50,3 +50,16 @@ At any point, type the public demo passphrase `owl-demo` in the demo terminal
 only a verified response reveals the dummy file. Type `lock` or `quit` when done.
 This is a workflow demo, not encryption, device authentication, or proof of
 docking. Its ephemeral test keys and files are removed when the demo exits.
+
+### Hands-free option
+
+    python3 demo_two.py --address YOUR_RING_ADDRESS --seconds 120 --hands-free
+
+The first fresh signal triggers the local test signer and shows dummy contents
+without a passphrase. Once shown, contents stay visible after the ring leaves
+and after the scan ends. Type `lock` to hide them or `quit` to end the demo.
+Closing a file-manager window does not end the demo. After a manual lock during
+the scan, the ring must leave and be detected again to reveal. To test without
+a ring, run `python3 demo_two.py --simulate --hands-free` and type `near` and `away`.
+The signal is not proof of identity, and this mode is only for generated dummy
+files. Omitting `--hands-free` keeps the original behavior.
