@@ -145,3 +145,14 @@ wallpaper image. Use `--output eDP-1` only if that's the intended output and
 the backend reports multiple image outputs. It does not install or start
 a daemon, change defaults, or run persistently. The bundled art needs no runtime
 image packages; regenerate with `make_signal_art.py` only if desired.
+
+### Arrival-only wallpaper demo
+
+    python3 arrival_wallpaper.py --address YOUR_GEN3_ADDRESS --apply
+
+Instead of measuring still hands, this measures the few seconds immediately after
+a move. It learns from two reaches and two control moves, then validates against
+four fresh trials. If any baseline is silent, or reaches and controls overlap, no
+change is made. After a pass, one final detected approach requests the same
+1.25-second Signal / Black fade; Enter or Ctrl+C restores the prior wallpaper.
+Omit `--apply` for a dry run. This is not a login or display-wake demo.
