@@ -156,3 +156,13 @@ four fresh trials. If any baseline is silent, or reaches and controls overlap, n
 change is made. After a pass, one final detected approach requests the same
 1.25-second Signal / Black fade; Enter or Ctrl+C restores the prior wallpaper.
 Omit `--apply` for a dry run. This is not a login or display-wake demo.
+
+### One-command wallpaper preview
+
+    ./wallpaper
+
+Shows Signal / Black for eight seconds, without Bluetooth. It fades through your
+existing awww/swww service where available, or uses a temporary GTK layer without
+altering wallpaper settings when GtkLayerShell is installed. Use --check to
+inspect the backend without showing anything. With multiple external displays,
+choose one using --output. Arrival-only --apply also supports the GTK layer.

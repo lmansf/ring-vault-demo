@@ -9,7 +9,8 @@ import time
 from statistics import median
 
 from gesture_test import capture
-from keyboard_wallpaper import Wall
+from keyboard_wallpaper import ART
+from wallpaper_preview import choose_wall
 from ring_vault import ADDR, scanner
 
 
@@ -110,7 +111,9 @@ def main():
     signal.signal(signal.SIGTERM,signal.default_int_handler)
     wall=None
     try:
-        if a.apply:wall=Wall(a.output)
+        if a.apply:
+            wall,backend=choose_wall(a.output)
+            print('Wallpaper backend: '+backend,flush=True)
         run(a,wall)
     except KeyboardInterrupt:
         print("\nStopped.")
@@ -119,6 +122,6 @@ def main():
     finally:
         if wall:
             try:wall.restore()
-            except (OSError,subprocess.SubprocessError):print(f"Automatic restore failed. Original image: {wall.before}",flush=True)
+            except (OSError,subprocess.SubprocessError):print(f"Automatic restore failed. Original image: {getattr(wall, 'before', 'managed by your desktop')}",flush=True)
 
 if __name__=="__main__":main()
