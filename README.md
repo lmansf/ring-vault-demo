@@ -63,3 +63,15 @@ the scan, the ring must leave and be detected again to reveal. To test without
 a ring, run `python3 demo_two.py --simulate --hands-free` and type `near` and `away`.
 The signal is not proof of identity, and this mode is only for generated dummy
 files. Omitting `--hands-free` keeps the original behavior.
+
+### Vault viewer: finish reading, then check again on re-entry
+
+    python3 vault_view.py --address YOUR_RING_ADDRESS --seconds 120
+
+This version opens its view in the terminal (no file manager or password).
+When it says the ring is nearby, press Enter to open the dummy note. If the
+signal drops while you're reading, the open note stays. Press Enter again
+to leave; reopening requires a signal seen in the last 12 seconds. Try
+`--gap 5` for a faster cutoff, which can be more sensitive to brief dropouts.
+Type Q and press Enter to quit. `python3 vault_view.py --simulate` lets you
+type `near` or `away` to try the navigation without Bluetooth.
