@@ -21,6 +21,12 @@ Confirm the candidate is your ring using a near/far or same-position lift-and-re
 
 Open the printed demo directory in your file manager, not the hidden payload. Two fresh sightings show the Ring Vault shortcut. If fresh sightings stop for 12 seconds, or BlueZ removes the device, the shortcut disappears. Ctrl+C or the scan ending hides it and removes the temporary workspace. Shorter or longer dropout tolerance can be tested with --gap, but no value makes presence a proof of docking or identity.
 
+## Try a faster reveal
+
+    python3 ring_vault.py watch --address YOUR_RING_ADDRESS --seconds 90 --fast
+
+Fast mode reveals the dummy shortcut on the first signal-strength report for the selected address, rather than waiting for two sightings. It ignores name-only announcements and leaves the scan and 12-second default hide timeout unchanged. It cannot speed up the ring's broadcasts, and a single brief sighting can reveal the shortcut. Omit `--fast` to keep the two-sighting check. Try both modes from the same starting spot for a fair comparison.
+
 ## Pull updates from GitHub
 
     bash sync.sh

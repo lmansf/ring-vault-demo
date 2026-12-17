@@ -16,6 +16,7 @@ import time
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 ADDR = r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}"
 EVENT = re.compile(r"\[(NEW|CHG|DEL)\]\s+Device\s+(" + ADDR + r")(?:\s+(.*))?$", re.I)
+RSSI = re.compile(r"^RSSI:\s*(?:-?\d+|0x[0-9a-f]+(?:\s*\(-?\d+\))?)$", re.I)
 OURA = re.compile(r"\bOura\b", re.I)
 NAME = re.compile(r"^(?:Name:|Alias:)\s*", re.I)
 
@@ -27,9 +28,10 @@ def event(line):
     return action.upper(), address.upper(), detail or ""
 
 class Presence:
-    def __init__(self, target, gap=12.0):
+    def __init__(self, target, gap=12.0, fast=False):
         self.target = target.upper()
         self.gap = gap
+        self.fast = fast
         self.hits = deque(maxlen=2)
 
     def observe(self, line, now):
@@ -39,14 +41,16 @@ class Presence:
         action, _, detail = e
         if action == "DEL":
             self.hits.clear()
-        if (action == "NEW" or (action == "CHG" and detail.startswith("RSSI:") and "nil" not in detail.lower())):
+        # Fast mode needs a signal measurement, not a name or cached device announcement.
+        measured = action == "CHG" and RSSI.fullmatch(detail)
+        if measured or (action == "NEW" and not self.fast):
             if self.hits and now - self.hits[-1] >= self.gap:
                 self.hits.clear()
             if not self.hits or now - self.hits[-1] >= 0.4:
                 self.hits.append(now)
 
     def visible(self, now):
-        return len(self.hits) == 2 and now - self.hits[-1] < self.gap
+        return len(self.hits) >= (1 if self.fast else 2) and now - self.hits[-1] < self.gap
 
 class DummyVault:
     def __init__(self, root):
@@ -102,9 +106,9 @@ def scanner(seconds):
         reader.join(timeout=2)
         process.stdout.close()
 
-def scan(mode, duration, address=None, gap=12.0):
+def scan(mode, duration, address=None, gap=12.0, fast=False):
     print("Ordinary BLE discovery only. No pairing, firmware changes, or sensor reads.", flush=True)
-    tracker = Presence(address, gap) if address else None
+    tracker = Presence(address, gap, fast) if address else None
     named = set()
     seen = False
     started = False
@@ -144,7 +148,8 @@ def scan(mode, duration, address=None, gap=12.0):
     if mode == "discover":
         print(f"{len(named)} Oura candidate(s) observed. Only use the address you confirmed is your ring.")
     elif not seen:
-        print("No repeated fresh sightings of the selected ring. Nothing was revealed.")
+        print("No fresh signal measurements from the selected ring. Nothing was revealed." if fast
+              else "No repeated fresh sightings of the selected ring. Nothing was revealed.")
 
 def self_test():
     target = "AA:BB:CC:DD:EE:FF"
@@ -174,6 +179,19 @@ def self_test():
         assert vault.set_visible(tracker.visible(22))
         assert not vault.link.exists()
         assert event("\x1b[0;92m" + first + "\x1b[0m")[1] == target
+        fast = Presence(target, fast=True)
+        fast.observe(first, 30)
+        fast.observe(f"[CHG] Device {target} RSSI: nil", 30.1)
+        fast.observe(second.replace(target, "11:22:33:44:55:66"), 30.2)
+        assert not fast.visible(30.2)
+        fast.observe(second, 31)
+        assert vault.set_visible(fast.visible(31))
+        assert vault.set_visible(fast.visible(43))
+        fast.observe(f"[CHG] Device {target} RSSI: 0xffffffa1 (-95)", 44)
+        assert vault.set_visible(fast.visible(44))
+        fast.observe(f"[DEL] Device {target}", 45)
+        assert vault.set_visible(fast.visible(45))
+    print("PASS: fast mode reveals on the first measured signal, ignores other and name-only events, and hides on timeout or removal.")
     print("PASS: starts hidden, ignores other devices and name-only events, debounces repeated sightings, reveals real dummy shortcut, tolerates a gap, hides on timeout or loss, and cleans up.")
 
 def main():
@@ -185,6 +203,7 @@ def main():
     watch.add_argument("--address", required=True)
     watch.add_argument("--seconds", type=int, default=90)
     watch.add_argument("--gap", type=float, default=12)
+    watch.add_argument("--fast", action="store_true", help="reveal on the first measured signal instead of waiting for two sightings")
     subs.add_parser("self-test", help="exercise dummy folder with synthetic events")
     args = p.parse_args()
     if args.command == "self-test":
@@ -195,7 +214,7 @@ def main():
     if args.command == "watch" and (not re.fullmatch(ADDR, args.address, re.I) or not 3 <= args.gap <= 60):
         p.error("Specify a Bluetooth address and a gap of 3–60 seconds.")
     try:
-        scan(args.command, args.seconds, getattr(args, "address", None), getattr(args, "gap", 12))
+        scan(args.command, args.seconds, getattr(args, "address", None), getattr(args, "gap", 12), getattr(args, "fast", False))
     except KeyboardInterrupt:
         print("\nStopped.")
     except (OSError, RuntimeError) as exc:
