@@ -90,3 +90,19 @@ above both outer phases, with at least two updates per phase. Unscorable trials
 mean Linux didn't report enough updates; they don't prove a gesture is impossible.
 If the pilot looks promising, run `--trials 10` for a fresh, larger comparison;
 if sparse, try `--phase-seconds 7` after checking the ring's current address.
+
+### Pull to open the dummy vault
+
+    python3 ring_vault.py discover --seconds 45
+    python3 pull_vault.py --address YOUR_GEN3_ADDRESS
+
+Wear the selected Gen 3. Start with your hand far enough for a change but still
+in Bluetooth range. Wait for READY, reach toward the Surface, then hold until
+ARMED. Pull your hand back to the starting spot and hold. Two strong updates arm,
+and two weaker updates confirm the pull; disappearing entirely does not count.
+A confirmed pull shows the generated dummy folder once and opens it with
+xdg-open when available. The terminal prints its path either way. Use
+`--no-open` to test without a file manager. Press Enter in the terminal to clean
+up. If it never arms or too few updates arrive, run the gesture pilot first.
+This is Bluetooth signal strength only, not motion data, authentication,
+or protection for personal files.
